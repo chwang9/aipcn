@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flight Routes Visualization - Nr2603</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f5f5;
+        }
+        #map {
+            width: 100%;
+            height: 100vh;
+        }
+        #header {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 60px;
+            background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%);
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            z-index: 1000;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+        }
+        #header h1 {
+            color: white;
+            font-size: 20px;
+            font-weight: 500;
+        }
+        #header .subtitle {
+            color: #a0c4e8;
+            font-size: 12px;
+            margin-left: 15px;
+        }
+        #map {
+            margin-top: 60px;
+            height: calc(100vh - 60px);
+        }
+        #control-panel {
+            position: absolute;
+            top: 80px;
+            right: 10px;
+            background: white;
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            z-index: 999;
+            width: 340px;
+            max-height: calc(100vh - 100px);
+            overflow-y: auto;
+        }
+        .panel-section {
+            margin-bottom: 15px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #eee;
+        }
+        .panel-section:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+        .panel-section h3 {
+            font-size: 14px;
+            color: #333;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+        }
+        .panel-section h3::before {
+            content: '';
+            width: 4px;
+            height: 14px;
+            background: #3b82f6;
+            margin-right: 8px;
+            border-radius: 2px;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+        }
+        .stat-card {
+            background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        .stat-card .value {
+            font-size: 24px;
+            font-weight: 600;
+            color: #1e3a5f;
+        }
+        .stat-card .label {
+            font-size: 11px;
+            color: #64748b;
+            margin-top: 4px;
+        }
+        .source-tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .source-tab {
+            padding: 8px 12px;
+            border: 1px solid #e2e8f0;
+            background: white;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 11px;
+            transition: all 0.2s;
+            flex: 1;
+            min-width: calc(50% - 3px);
+            text-align: center;
+        }
+        .source-tab:hover {
+            background: #f1f5f9;
+        }
+        .source-tab.active {
+            background: #3b82f6;
+            color: white;
+            border-color: #3b82f6;
+        }
+        .source-tab .count {
+            display: block;
+            font-size: 10px;
+            color: #94a3b8;
+            margin-top: 2px;
+        }
+        .source-tab.active .count {
+            color: #bfdbfe;
+        }
+        .filter-group {
+            margin-bottom: 10px;
+        }
+        .filter-group label {
+            display: block;
+            font-size: 12px;
+            color: #475569;
+            margin-bottom: 5px;
+        }
+        .filter-group select,
+        .filter-group input {
+            width: 100%;
+            padding: 8px 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            font-size: 13px;
+            background: white;
+        }
+        .filter-group select:focus,
+        .filter-group input:focus {
+            outline: none;
+            border-color: #3b82f6;
+        }
+        .route-list {
+            max-height: 250px;
+            overflow-y: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+        }
+        .route-item {
+            padding: 10px;
+            border-bottom: 1px solid #f1f5f9;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .route-item:last-child {
+            border-bottom: none;
+        }
+        .route-item:hover {
+            background: #f8fafc;
+        }
+        .route-item.active {
+            background: #eff6ff;
+            border-left: 3px solid #3b82f6;
+        }
+        .route-item .code {
+            font-weight: 600;
+            font-size: 12px;
+            color: #1e3a5f;
+        }
+        .route-item .path {
+            font-size: 11px;
+            color: #64748b;
+            margin-top: 3px;
+        }
+        .route-item .destinations {
+            font-size: 10px;
+            color: #94a3b8;
+            margin-top: 3px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #legend {
+            position: absolute;
+            bottom: 30px;
+            left: 10px;
+            background: white;
+            padding: 12px 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            z-index: 999;
+        }
+        #legend h4 {
+            font-size: 12px;
+            margin-bottom: 8px;
+            color: #333;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+            font-size: 11px;
+        }
+        .legend-line {
+            width: 25px;
+            height: 3px;
+            margin-right: 8px;
+            border-radius: 2px;
+        }
+        .legend-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(255,255,255,0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+        }
+        .loading-overlay.hidden {
+            display: none;
+        }
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #e2e8f0;
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        .loading-text {
+            margin-top: 15px;
+            color: #64748b;
+            font-size: 14px;
+        }
+        .leaflet-popup-content {
+            font-size: 13px;
+            max-width: 300px;
+        }
+        .popup-route {
+            margin: 5px 0;
+        }
+        .popup-waypoints {
+            font-size: 11px;
+            color: #64748b;
+            max-height: 100px;
+            overflow-y: auto;
+            background: #f8fafc;
+            padding: 8px;
+            border-radius: 4px;
+            margin-top: 8px;
+        }
+        .btn-clear {
+            width: 100%;
+            padding: 8px;
+            background: #f1f5f9;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            color: #475569;
+            transition: all 0.2s;
+        }
+        .btn-clear:hover {
+            background: #e2e8f0;
+        }
+        .color-regional { background: #3b82f6; }
+        .color-overflying { background: #10b981; }
+        .color-intl-from { background: #f59e0b; }
+        .color-intl-to { background: #ef4444; }
+    </style>
+</head>
+<body>
+    <div id="loading" class="loading-overlay">
+        <div class="spinner"></div>
+        <div class="loading-text">正在加载航线数据...</div>
+    </div>
+
+    <div id="header">
+        <h1>Flight Routes Visualization</h1>
+        <span class="subtitle">Nr2603 (EFF202603181600UTC)</span>
+    </div>
+
+    <div id="map"></div>
+
+    <div id="control-panel">
+        <div class="panel-section">
+            <h3>数据统计</h3>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="value" id="stat-routes">0</div>
+                    <div class="label">航线总数</div>
+                </div>
+                <div class="stat-card">
+                    <div class="value" id="stat-airports">0</div>
+                    <div class="label">机场数量</div>
+                </div>
+                <div class="stat-card">
+                    <div class="value" id="stat-waypoints">0</div>
+                    <div class="label">中国航路点</div>
+                </div>
+                <div class="stat-card">
+                    <div class="value" id="stat-displayed">0</div>
+                    <div class="label">当前显示</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel-section">
+            <h3>数据源选择</h3>
+            <div class="source-tabs">
+                <div class="source-tab active" data-source="all">
+                    全部数据
+                    <span class="count" id="count-all">0 条</span>
+                </div>
+                <div class="source-tab" data-source="regional">
+                    区域航线
+                    <span class="count" id="count-regional">0 条</span>
+                </div>
+                <div class="source-tab" data-source="overflying">
+                    过境航线
+                    <span class="count" id="count-overflying">0 条</span>
+                </div>
+                <div class="source-tab" data-source="intl-from">
+                    国际出境
+                    <span class="count" id="count-intl-from">0 条</span>
+                </div>
+                <div class="source-tab" data-source="intl-to">
+                    国际入境
+                    <span class="count" id="count-intl-to">0 条</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel-section">
+            <h3>筛选条件</h3>
+            <div class="filter-group">
+                <label>出发机场</label>
+                <select id="filter-origin">
+                    <option value="">全部出发机场</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>到达机场/航路点</label>
+                <select id="filter-dest">
+                    <option value="">全部到达</option>
+                </select>
+            </div>
+            <button class="btn-clear" id="btn-clear-filter">清除筛选</button>
+        </div>
+
+        <div class="panel-section">
+            <h3>航线列表</h3>
+            <div class="route-list" id="route-list"></div>
+        </div>
+    </div>
+
+    <div id="legend">
+        <h4>图例</h4>
+        <div class="legend-item">
+            <div class="legend-line color-regional"></div>
+            <span>区域航线</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line color-overflying"></div>
+            <span>过境航线</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line color-intl-from"></div>
+            <span>国际出境</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-line color-intl-to"></div>
+            <span>国际入境</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background: #ef4444;"></div>
+            <span>机场</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background: #22c55e;"></div>
+            <span>中国航路点</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-dot" style="background: #6366f1;"></div>
+            <span>其他航路点</span>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+const csvFiles = [
+    { name: 'regional', file: 'Regional Flight Routes Nr2603.csv', color: '#3b82f6', label: '区域航线' },
+    { name: 'overflying', file: 'Overflying Flight Routes From Operation Center Nr2603.csv', color: '#10b981', label: '过境航线' },
+    { name: 'intl-from', file: 'International Flights from Mainland of China Nr2603.csv', color: '#f59e0b', label: '国际出境' },
+    { name: 'intl-to', file: 'International Flights to Mainland of China Nr2603.csv', color: '#ef4444', label: '国际入境' }
+];
+
+const allRoutes = {};
+const routeLayers = [];
+const airportMarkers = {};
+const waypointMarkers = {};
+let waypointCoords = {};
+let currentSource = 'all';
+let currentFilter = { origin: '', dest: '' };
+
+const map = L.map('map').setView([30, 110], 4);
+
+L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+    subdomains: ['1', '2', '3', '4'],
+    attribution: '&copy; 高德地图',
+    maxZoom: 18
+}).addTo(map);
+
+const airportCoords = {
+    'RCBS': [22.754, 120.350], 'RCFN': [24.018, 121.617], 'RCKH': [22.577, 120.350],
+    'RCMQ': [24.267, 120.617], 'RCNN': [23.547, 120.383], 'RCQC': [22.717, 121.100],
+    'RCSS': [25.079, 121.551], 'RCTP': [25.080, 121.233], 'RCYU': [22.467, 120.483],
+    'VHHH': [22.308, 113.918], 'VMMC': [22.150, 113.591],
+    'ZBTJ': [39.124, 117.346], 'ZLXY': [34.447, 108.751], 'ZPPP': [25.102, 102.929],
+    'ZBAA': [40.080, 116.585], 'ZBSJ': [38.283, 114.700], 'ZBYN': [37.783, 112.617],
+    'ZGGG': [23.392, 113.299], 'ZGHA': [28.189, 113.220], 'ZGKL': [25.218, 110.039],
+    'ZGNN': [22.608, 108.473], 'ZGOW': [22.739, 116.763], 'ZGSZ': [22.639, 113.811],
+    'ZHCC': [34.520, 113.841], 'ZHHH': [31.143, 121.805], 'ZJHK': [20.049, 110.347],
+    'ZJSY': [18.303, 109.417], 'ZSAM': [24.544, 118.128], 'ZSCN': [28.865, 115.900],
+    'ZSFZ': [25.935, 119.663], 'ZSHC': [29.917, 121.467], 'ZSJN': [36.687, 117.216],
+    'ZSNB': [29.827, 121.467], 'ZSNJ': [31.742, 118.862], 'ZSOF': [32.983, 117.363],
+    'ZSPD': [31.144, 121.805], 'ZSQD': [36.266, 120.374], 'ZSSS': [31.144, 121.336],
+    'ZSTX': [29.567, 116.367], 'ZSWZ': [28.033, 120.850], 'ZSXZ': [34.283, 117.183],
+    'ZSYT': [37.402, 121.372], 'ZUCK': [29.719, 106.642], 'ZUGY': [26.538, 106.800],
+    'ZUUU': [30.578, 103.947], 'ZYCC': [43.996, 125.685], 'ZYHB': [45.627, 126.250],
+    'ZYTL': [38.965, 121.539], 'ZYTX': [41.639, 123.483], 'ZBLA': [49.210, 119.825],
+    'ZBHH': [40.517, 111.825], 'ZGDY': [29.617, 119.117], 'ZLIC': [38.322, 106.393],
+    'ZLXN': [36.527, 101.867], 'ZUTF': [28.543, 104.553], 'ZBAD': [39.783, 116.583],
+    'ZBDS': [40.250, 116.650], 'ZBDT': [40.950, 117.250], 'ZHEC': [31.033, 121.800],
+    'ZLLL': [36.517, 103.617], 'ZPJH': [22.017, 100.750], 'ZSQZ': [25.583, 117.033],
+    'ZSSH': [30.933, 121.333], 'ZSYW': [24.433, 118.133], 'ZWWW': [43.907, 87.474],
+    'ZBOW': [39.183, 117.367], 'ZBMZ': [45.367, 124.250], 'ZBER': [39.117, 117.350],
+    'ZBSM': [38.033, 114.700], 'ZSWH': [37.500, 122.333], 'ZSYN': [41.250, 123.433],
+    'ZYJM': [43.633, 126.683], 'ZSLY': [34.083, 117.250], 'ZSYA': [35.033, 118.417],
+    'AGAVO': [40.0, 124.5], 'ARGUK': [48.0, 129.0], 'BISUN': [50.0, 131.0],
+    'KAMUD': [43.0, 87.0], 'SARIN': [39.0, 75.0], 'RULAD': [40.0, 80.0],
+    'PURPA': [38.0, 70.0], 'POLHO': [45.0, 90.0], 'INTIK': [50.0, 100.0],
+    'LAMEN': [30.0, 125.0], 'LINSO': [25.0, 103.0], 'SAGAG': [22.0, 100.0],
+    'TAMOT': [23.0, 113.5], 'TEBAK': [23.0, 111.0], 'TELOK': [48.0, 135.0],
+    'SIMLI': [46.0, 128.0], 'AGVUT': [38.0, 68.0], 'BEKOL': [22.5, 114.0],
+    'SIKOU': [22.0, 113.0], 'ASSAD': [15.0, 105.0], 'APITO': [20.0, 120.0],
+    'MORIT': [40.0, 95.0], 'NIXAL': [45.0, 100.0], 'KATBO': [21.0, 110.0],
+    'SARUL': [48.0, 120.0], 'OGIGI': [40.0, 65.0], 'NONIM': [28.0, 98.0]
+};
+
+const airportNames = {
+    'RCBS': '屏东机场', 'RCFN': '花莲机场', 'RCKH': '高雄国际机场',
+    'RCMQ': '台中清泉岗机场', 'RCNN': '台南机场', 'RCQC': '台东机场',
+    'RCSS': '台北松山机场', 'RCTP': '台湾桃园国际机场', 'RCYU': '嘉义机场',
+    'VHHH': '香港国际机场', 'VMMC': '澳门国际机场',
+    'ZBTJ': '天津滨海国际机场', 'ZLXY': '西安咸阳国际机场', 'ZPPP': '昆明长水国际机场',
+    'ZBAA': '北京首都国际机场', 'ZBSJ': '石家庄正定国际机场', 'ZBYN': '太原武宿国际机场',
+    'ZGGG': '广州白云国际机场', 'ZGHA': '长沙黄花国际机场', 'ZGKL': '桂林两江国际机场',
+    'ZGNN': '南宁吴圩国际机场', 'ZGOW': '汕头外砂机场', 'ZGSZ': '深圳宝安国际机场',
+    'ZHCC': '郑州新郑国际机场', 'ZHHH': '上海虹桥国际机场', 'ZJHK': '海口美兰国际机场',
+    'ZJSY': '三亚凤凰国际机场', 'ZSAM': '厦门高崎国际机场', 'ZSCN': '南昌昌北国际机场',
+    'ZSFZ': '福州长乐国际机场', 'ZSHC': '宁波栎社国际机场', 'ZSJN': '济南遥墙国际机场',
+    'ZSNB': '宁波栎社国际机场', 'ZSNJ': '南京禄口国际机场', 'ZSOF': '连云港白塔埠机场',
+    'ZSPD': '上海浦东国际机场', 'ZSQD': '青岛胶东国际机场', 'ZSSS': '上海虹桥国际机场',
+    'ZSTX': '衢州机场', 'ZSWZ': '温州龙湾国际机场', 'ZSXZ': '徐州观音国际机场',
+    'ZSYT': '烟台蓬莱国际机场', 'ZUCK': '重庆江北国际机场', 'ZUGY': '贵阳龙洞堡国际机场',
+    'ZUUU': '成都双流国际机场', 'ZYCC': '长春龙嘉国际机场', 'ZYHB': '哈尔滨太平国际机场',
+    'ZYTL': '大连周水子国际机场', 'ZYTX': '沈阳桃仙国际机场', 'ZBLA': '呼伦贝尔东山国际机场',
+    'ZBHH': '呼和浩特白塔国际机场', 'ZGDY': '义乌机场', 'ZLIC': '银川河东国际机场',
+    'ZLXN': '西宁曹家堡国际机场', 'ZUTF': '宜宾菜坝机场', 'ZBAD': '北京大兴国际机场',
+    'ZBDS': '北京大汤山机场', 'ZBDT': '北京定陵机场', 'ZHEC': '上海惠南机场',
+    'ZLLL': '兰州中川国际机场', 'ZPJH': '西双版纳嘎洒国际机场', 'ZSQZ': '三明沙县机场',
+    'ZSSH': '上海浦东国际机场', 'ZSYW': '厦门翔安国际机场', 'ZWWW': '乌鲁木齐地窝堡国际机场',
+    'AGAVO': 'AGAVO航路点', 'ARGUK': 'ARGUK航路点', 'BISUN': 'BISUN航路点',
+    'KAMUD': 'KAMUD航路点', 'SARIN': 'SARIN航路点', 'RULAD': 'RULAD航路点',
+    'PURPA': 'PURPA航路点', 'POLHO': 'POLHO航路点', 'INTIK': 'INTIK航路点',
+    'LAMEN': 'LAMEN航路点', 'LINSO': 'LINSO航路点', 'SAGAG': 'SAGAG航路点',
+    'TAMOT': 'TAMOT航路点', 'TEBAK': 'TEBAK航路点', 'TELOK': 'TELOK航路点',
+    'SIMLI': 'SIMLI航路点', 'AGVUT': 'AGVUT航路点', 'BEKOL': 'BEKOL航路点',
+    'SIKOU': 'SIKOU航路点', 'ASSAD': 'ASSAD航路点', 'APITO': 'APITO航路点',
+    'MORIT': 'MORIT航路点', 'NIXAL': 'NIXAL航路点', 'KATBO': 'KATBO航路点',
+    'SARUL': 'SARUL航路点', 'OGIGI': 'OGIGI航路点', 'NONIM': 'NONIM航路点'
+};
+
+function parseCSV(csvText, sourceName) {
+    const lines = csvText.trim().split('\n');
+    const routes = [];
+    
+    for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        
+        const parts = line.split(',');
+        if (parts.length < 2) continue;
+        
+        let routeCode = parts[0].trim();
+        let flyAlong = parts[1].trim();
+        let destinations = parts.length > 2 ? parts[2].trim() : '';
+        
+        if (!routeCode || routeCode.includes('Route Code')) continue;
+        
+        const codeParts = routeCode.split('-');
+        if (codeParts.length >= 2) {
+            routes.push({
+                code: routeCode,
+                origin: codeParts[0],
+                destination: codeParts[1],
+                waypoints: flyAlong,
+                destinations: destinations,
+                source: sourceName
+            });
+        }
+    }
+    return routes;
+}
+
+function getWaypointsList(waypointsStr) {
+    const parts = waypointsStr.split(/\s+/);
+    const waypoints = [];
+    for (let i = 0; i < parts.length; i++) {
+        if (parts[i] && !parts[i].match(/^[A-Z]\d+$/)) {
+            waypoints.push(parts[i]);
+        }
+    }
+    return waypoints;
+}
+
+async function loadAllData() {
+    try {
+        const wpResponse = await fetch('waypoint_coords.json');
+        if (wpResponse.ok) {
+            waypointCoords = await wpResponse.json();
+            console.log(`已加载 ${Object.keys(waypointCoords).length} 个中国航路点坐标`);
+        }
+        
+        for (const source of csvFiles) {
+            const response = await fetch(source.file);
+            if (response.ok) {
+                const text = await response.text();
+                allRoutes[source.name] = parseCSV(text, source.name);
+                allRoutes[source.name].color = source.color;
+            }
+        }
+        document.getElementById('loading').classList.add('hidden');
+        updateStats();
+        updateFilterOptions();
+        displayRoutes();
+    } catch (error) {
+        console.error('Error loading data:', error);
+        document.getElementById('loading').innerHTML = `
+            <div style="text-align: center; padding: 20px;">
+                <p style="color: #ef4444; margin-bottom: 10px;">数据加载失败</p>
+                <p style="color: #64748b; font-size: 12px;">请确保CSV文件在同一目录下</p>
+                <p style="color: #64748b; font-size: 12px;">或通过本地服务器访问</p>
+            </div>
+        `;
+    }
+}
+
+function updateStats() {
+    let totalRoutes = 0;
+    const allAirports = new Set();
+    const matchedWaypointSet = new Set();
+    
+    Object.keys(allRoutes).forEach(key => {
+        const routes = allRoutes[key];
+        totalRoutes += routes.length;
+        document.getElementById(`count-${key}`).textContent = `${routes.length} 条`;
+        routes.forEach(r => {
+            allAirports.add(r.origin);
+            allAirports.add(r.destination);
+            const waypoints = getWaypointsList(r.waypoints);
+            waypoints.forEach(wp => {
+                if (waypointCoords[wp]) matchedWaypointSet.add(wp);
+            });
+        });
+    });
+    
+    document.getElementById('count-all').textContent = `${totalRoutes} 条`;
+    document.getElementById('stat-routes').textContent = totalRoutes;
+    document.getElementById('stat-airports').textContent = allAirports.size;
+    document.getElementById('stat-waypoints').textContent = matchedWaypointSet.size;
+}
+
+function updateFilterOptions() {
+    const origins = new Set();
+    const dests = new Set();
+    
+    const routes = getFilteredRoutesBySource();
+    routes.forEach(r => {
+        origins.add(r.origin);
+        dests.add(r.destination);
+    });
+    
+    const originSelect = document.getElementById('filter-origin');
+    const destSelect = document.getElementById('filter-dest');
+    
+    originSelect.innerHTML = '<option value="">全部出发机场</option>';
+    destSelect.innerHTML = '<option value="">全部到达</option>';
+    
+    Array.from(origins).sort().forEach(icao => {
+        const option = document.createElement('option');
+        option.value = icao;
+        option.textContent = `${icao} - ${airportNames[icao] || icao}`;
+        originSelect.appendChild(option);
+    });
+    
+    Array.from(dests).sort().forEach(icao => {
+        const option = document.createElement('option');
+        option.value = icao;
+        option.textContent = `${icao} - ${airportNames[icao] || icao}`;
+        destSelect.appendChild(option);
+    });
+}
+
+function getFilteredRoutesBySource() {
+    if (currentSource === 'all') {
+        let all = [];
+        Object.keys(allRoutes).forEach(key => {
+            all = all.concat(allRoutes[key]);
+        });
+        return all;
+    }
+    return allRoutes[currentSource] || [];
+}
+
+function getRouteColor(route) {
+    const sourceConfig = csvFiles.find(s => s.name === route.source);
+    return sourceConfig ? sourceConfig.color : '#3b82f6';
+}
+
+function createAirportMarker(icao, coords) {
+    if (airportMarkers[icao]) return;
+    
+    const name = airportNames[icao] || icao;
+    const marker = L.circleMarker([coords[0], coords[1]], {
+        radius: 5,
+        fillColor: '#ef4444',
+        color: '#fff',
+        weight: 2,
+        opacity: 1,
+        fillOpacity: 0.8
+    }).addTo(map);
+    
+    marker.bindPopup(`<strong>${name}</strong><br>ICAO: ${icao}`);
+    airportMarkers[icao] = marker;
+}
+
+function drawRoute(route, highlight = false) {
+    const originCoords = airportCoords[route.origin];
+    const destCoords = airportCoords[route.destination];
+    
+    if (!originCoords || !destCoords) return null;
+    
+    const color = getRouteColor(route);
+    const waypoints = getWaypointsList(route.waypoints);
+    const routePoints = [[originCoords[0], originCoords[1]]];
+    const matchedWaypoints = [];
+    
+    waypoints.forEach(wp => {
+        if (waypointCoords[wp]) {
+            routePoints.push([waypointCoords[wp][0], waypointCoords[wp][1]]);
+            matchedWaypoints.push({ name: wp, coords: waypointCoords[wp], isChinese: true });
+        } else if (airportCoords[wp]) {
+            routePoints.push([airportCoords[wp][0], airportCoords[wp][1]]);
+            matchedWaypoints.push({ name: wp, coords: airportCoords[wp], isChinese: false });
+        }
+    });
+    routePoints.push([destCoords[0], destCoords[1]]);
+    
+    const polyline = L.polyline(routePoints, {
+        color: highlight ? '#f97316' : color,
+        weight: highlight ? 3 : 1.5,
+        opacity: highlight ? 1 : 0.5
+    }).addTo(map);
+    
+    const originName = airportNames[route.origin] || route.origin;
+    const destName = airportNames[route.destination] || route.destination;
+    
+    let popupContent = `
+        <strong>${route.code}</strong><br>
+        <div class="popup-route">${originName} (${route.origin}) → ${destName} (${route.destination})</div>
+    `;
+    
+    if (route.destinations) {
+        popupContent += `<div style="font-size: 11px; color: #64748b; margin-top: 5px;">目的机场: ${route.destinations.substring(0, 100)}${route.destinations.length > 100 ? '...' : ''}</div>`;
+    }
+    
+    popupContent += `<div class="popup-waypoints"><strong>航路:</strong> ${waypoints.join(' → ')}</div>`;
+    popupContent += `<div style="font-size: 11px; color: #22c55e; margin-top: 5px;">已匹配中国航路点: ${matchedWaypoints.filter(w => w.isChinese).length} 个</div>`;
+    
+    polyline.bindPopup(popupContent);
+    
+    matchedWaypoints.forEach(wp => {
+        createWaypointMarker(wp.name, wp.coords, wp.isChinese);
+    });
+    
+    return polyline;
+}
+
+function createWaypointMarker(name, coords, isChinese) {
+    const key = name;
+    if (waypointMarkers[key]) return;
+    
+    const marker = L.circleMarker([coords[0], coords[1]], {
+        radius: 4,
+        fillColor: isChinese ? '#22c55e' : '#6366f1',
+        color: '#fff',
+        weight: 1,
+        opacity: 1,
+        fillOpacity: 0.8
+    }).addTo(map);
+    
+    marker.bindPopup(`<strong>${name}</strong><br>${isChinese ? '🇨🇳 中国航路点' : '航路点'}<br>坐标: ${coords[0].toFixed(3)}, ${coords[1].toFixed(3)}`);
+    waypointMarkers[key] = marker;
+}
+
+function displayRoutes() {
+    routeLayers.forEach(layer => map.removeLayer(layer));
+    routeLayers.length = 0;
+    
+    Object.values(airportMarkers).forEach(marker => map.removeLayer(marker));
+    Object.keys(airportMarkers).forEach(key => delete airportMarkers[key]);
+    
+    Object.values(waypointMarkers).forEach(marker => map.removeLayer(marker));
+    Object.keys(waypointMarkers).forEach(key => delete waypointMarkers[key]);
+    
+    let routes = getFilteredRoutesBySource();
+    
+    if (currentFilter.origin) {
+        routes = routes.filter(r => r.origin === currentFilter.origin);
+    }
+    if (currentFilter.dest) {
+        routes = routes.filter(r => r.destination === currentFilter.dest);
+    }
+    
+    document.getElementById('stat-displayed').textContent = routes.length;
+    
+    routes.forEach(route => {
+        if (airportCoords[route.origin]) {
+            createAirportMarker(route.origin, airportCoords[route.origin]);
+        }
+        if (airportCoords[route.destination]) {
+            createAirportMarker(route.destination, airportCoords[route.destination]);
+        }
+        
+        const layer = drawRoute(route);
+        if (layer) routeLayers.push(layer);
+    });
+    
+    updateRouteList(routes);
+}
+
+function updateRouteList(routes) {
+    const listEl = document.getElementById('route-list');
+    listEl.innerHTML = '';
+    
+    const displayRoutes = routes.slice(0, 100);
+    
+    displayRoutes.forEach(route => {
+        const item = document.createElement('div');
+        item.className = 'route-item';
+        
+        const originName = airportNames[route.origin] || route.origin;
+        const destName = airportNames[route.destination] || route.destination;
+        
+        item.innerHTML = `
+            <div class="code">${route.code}</div>
+            <div class="path">${originName} → ${destName}</div>
+            ${route.destinations ? `<div class="destinations">${route.destinations.substring(0, 50)}...</div>` : ''}
+        `;
+        
+        item.addEventListener('click', () => {
+            document.querySelectorAll('.route-item').forEach(el => el.classList.remove('active'));
+            item.classList.add('active');
+            highlightRoute(route);
+        });
+        
+        listEl.appendChild(item);
+    });
+    
+    if (routes.length > 100) {
+        const moreItem = document.createElement('div');
+        moreItem.className = 'route-item';
+        moreItem.style.textAlign = 'center';
+        moreItem.style.fontStyle = 'italic';
+        moreItem.innerHTML = `<div class="path">... 还有 ${routes.length - 100} 条航线</div>`;
+        listEl.appendChild(moreItem);
+    }
+}
+
+function highlightRoute(route) {
+    routeLayers.forEach(layer => map.removeLayer(layer));
+    routeLayers.length = 0;
+    
+    Object.values(waypointMarkers).forEach(marker => map.removeLayer(marker));
+    Object.keys(waypointMarkers).forEach(key => delete waypointMarkers[key]);
+    
+    const layer = drawRoute(route, true);
+    if (layer) {
+        routeLayers.push(layer);
+        layer.openPopup();
+        
+        const waypoints = getWaypointsList(route.waypoints);
+        const allPoints = [[airportCoords[route.origin][0], airportCoords[route.origin][1]]];
+        waypoints.forEach(wp => {
+            if (waypointCoords[wp]) {
+                allPoints.push([waypointCoords[wp][0], waypointCoords[wp][1]]);
+            } else if (airportCoords[wp]) {
+                allPoints.push([airportCoords[wp][0], airportCoords[wp][1]]);
+            }
+        });
+        allPoints.push([airportCoords[route.destination][0], airportCoords[route.destination][1]]);
+        
+        const bounds = L.latLngBounds(allPoints);
+        map.fitBounds(bounds, { padding: [100, 100] });
+    }
+}
+
+document.querySelectorAll('.source-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('.source-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentSource = tab.dataset.source;
+        currentFilter = { origin: '', dest: '' };
+        document.getElementById('filter-origin').value = '';
+        document.getElementById('filter-dest').value = '';
+        updateFilterOptions();
+        displayRoutes();
+    });
+});
+
+document.getElementById('filter-origin').addEventListener('change', (e) => {
+    currentFilter.origin = e.target.value;
+    displayRoutes();
+});
+
+document.getElementById('filter-dest').addEventListener('change', (e) => {
+    currentFilter.dest = e.target.value;
+    displayRoutes();
+});
+
+document.getElementById('btn-clear-filter').addEventListener('click', () => {
+    currentFilter = { origin: '', dest: '' };
+    document.getElementById('filter-origin').value = '';
+    document.getElementById('filter-dest').value = '';
+    displayRoutes();
+});
+
+loadAllData();
+    </script>
+</body>
+</html>
